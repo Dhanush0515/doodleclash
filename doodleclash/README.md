@@ -1,19 +1,57 @@
-# DoodleClash v1.0
+# DoodleClash v1.1.0-dev.1
 Private-room multiplayer drawing and guessing game. Node.js, Express, Socket.IO and native HTML Canvas. No database or paid APIs.
 
-## Deploy without VS Code or Terminal
-1. Extract the ZIP. Open the `doodleclash` folder.
-2. Create a new repository on GitHub named `doodleclash` (private is fine). Don't overwrite Blind XO.
-3. Open the repository's upload files page and drag the CONTENTS of the extracted project folder into it, including the `public` directory. Commit. Ensure `package.json`, `server.js`, `words.json` and `public/` appear at repository root.
-4. Open https://dashboard.render.com/ and choose New > Web Service. Connect your new GitHub repository.
-5. Name: doodleclash (or another available name); Language: Node; Branch: main; Root Directory: blank; Build Command: `npm install`; Start Command: `npm start`; Instance: Free (or paid if preferred). Select a nearby available region. Create the service.
-6. Open the generated onrender.com URL. Create a room and share its code or invitation link. Test with separate browsers or a private window.
+## Local development
 
-## Local development (optional)
-Install Node.js 20 or newer, open Terminal in the extracted folder, run `npm install`, then `npm start`. Visit http://localhost:3000. localhost is not accessible to friends over the internet without additional networking.
+From the repository root, run:
+
+```sh
+cd doodleclash
+npm ci
+npm start
+```
+
+Use Node.js 20 or newer. The game runs on port 3000 by default and accepts a `PORT` override. The health check is `GET /health`. Start a private room and use a separate browser session to join as a second player.
 
 ## Tests
-`node offline-check.js` tests game logic using an in-process fake Socket.IO adapter. `npm test` runs a real local Socket.IO integration smoke test after dependencies have been installed. The latter manipulates the server deadline in the test to avoid waiting 65 seconds for hints. Test mobile touch, fill/undo and complete matches manually as well. Actual network integration could not be run in the authoring environment because npm registry DNS access failed.
+
+```sh
+node offline-check.js
+npm test
+node --test party-test.js
+for file in *.js public/*.js; do node --check "$file" || exit; done
+```
+
+The offline test covers the original game logic and dictionary. The integration tests use local Socket.IO clients and exercise private choices, hints, guessing, scoring, and server enforcement. For browser changes, play a two-player match, including touch drawing, fill, undo, and the final scoreboard.
+
+## Party Update
+
+- **Precision** gives the host four assistance settings: count + blanks (default), count only, blanks only, and disabled. Optional reveals disclose at most one more letter or digit at 50% and 75% of drawing time and keep at least one hidden. Count-only reveals specify positions. Guesses accept multi-word answers, punctuation variants, and Unicode. Close spellings earn no points and receive limited private feedback. The artist can request three new choices once within the original choice timer when the selected pool has enough alternatives.
+- **Dictionary** has 2,269 built-in records and 2,262 unique normalized answers. This checkpoint adds 187 original prompts and retains the 2,082 legacy records, including some overlap between existing packs. New packs cover India, world cultures, science and technology, careers, and funny situations, with additions to games, anime, and film.
+- **Chaos** is optional. Classic has no modifiers, Classic + Chaos rolls per turn (20% by default), and Chaos modifies every turn. The eight modifiers are Monochrome, No Regrets, Speed Demon, Thin Line, Big Brush Energy, Limited Palette, Mirror Madness, and One Stroke. Speed Demon uses a 30-second timer and scores based on that timer.
+
+### Custom packs
+
+Open **Custom packs** as the host. Create a named pack or edit a saved one, then choose **Save to room**. Select the pack in the lobby to use it. Saved packs are stored in the host's browser and can be exported to JSON. Room packs last as long as the room. Each room supports up to five custom packs, with 3–60 entries per pack and a combined limit of 65,000 characters. Import files are limited to 64 KB.
+
+TXT accepts one entry per line, with tabs or vertical bars between answer, clue, difficulty, category, and optional comma-separated aliases. A file containing only answers can be imported as a draft and needs clues, difficulties, and categories before saving. JSON accepts an array of entries or an object with a name and entries:
+
+```json
+{
+  "name": "Invented Objects",
+  "entries": [
+    {
+      "word": "Lemon-powered clock",
+      "hint": "Fruit juice and two electrodes make a timekeeper tick",
+      "difficulty": "medium",
+      "category": "Invented objects",
+      "aliases": ["Citrus clock"]
+    }
+  ]
+}
+```
+
+Add at least three distinct entries before saving. Difficulties are `easy`, `medium`, and `hard`. Use descriptive clues without the answer. The server rejects duplicate answers and aliases across the built-in dictionary and room packs. A match requires three different prompts at its selected difficulty.
 
 ## Rules
 - 2–12 guests; room code is 6 letters. Host sets 45–120 seconds, 1–5 rounds, difficulty and packs.
@@ -21,16 +59,18 @@ Install Node.js 20 or newer, open Terminal in the extracted folder, run `npm ins
 - Guesser points = round(100 + 700 × fraction of drawing time remaining) + position bonus (200, 120, 60, 0). Hint users get 65% of that total, rounded. No points for a wrong answer.
 - Artist earns round(raw guess points × 0.35 × min(1, 3/number of eligible guessers)) per correct guess, capped at 1,000 total per turn. Hint penalty does not reduce artist points.
 - Guess validation ignores case, spaces and punctuation and accepts selected aliases. No fuzzy matching. Correct answers are not publicly echoed. Correct guessers' chat input locks through the turn results; drawing players cannot type while drawing.
-- Clutch Hint is private, once per turn, in the last 15 seconds. No letter reveals. Word lengths and selected pack remain visible.
+- Clutch Hint stays private, costs 35% of guesser points, and is available once per turn in the last 15 seconds. Progressive letter reveals are a separate host option.
 - Mouse or touch; pen, white eraser, fill, custom colors, brush size, undo and clear. B/E/F shortcuts and Ctrl/Cmd+Z for undo.
 - Turn ends when all active guessers solve or the timer expires. Final scores and awards follow. Host can replay with the same settings.
 
 ## Files
 - `server.js`: room and game logic, validation, scoring, timers.
 - `public/index.html`, `style.css`, `app.js`: frontend.
-- `words.json`: 2,082 prompt entries, clues, difficulty and aliases, with some overlapping terms across themed packs. Kept outside public folder.
+- `words.json` and `party-words.json`: server-only original and expansion prompts.
+- `party.js`: assist modes, close-guess matching, pack validation and Chaos modifier definitions.
+- `public/packs.js`: custom pack editor and import/export.
 - `make_words.py`: source for generating dictionary (optional, Python not required to play).
-- `test.js`, `offline-check.js`: tests.
+- `test.js`, `offline-check.js`, `party-test.js`: tests.
 - `render.yaml`: optional Render blueprint.
 
 ## First-release limits
