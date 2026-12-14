@@ -11,7 +11,7 @@ const rooms=new Map(), alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const clean=(s,n)=>String(s??'').trim().slice(0,n);
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){let j=crypto.randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
 const players=r=>[...r.players.values()]; const active=r=>players(r).filter(p=>p.online); const artist=r=>r.players.get(r.artist);
-const publicPlayer=p=>({id:p.id,name:p.name,avatar:p.avatar,score:p.score,online:p.online,guessed:p.guessed,rank:p.rank,elapsed:p.elapsed,earned:p.earned,drawPoints:p.drawPoints});
+const publicPlayer=p=>({id:p.id,name:p.name,avatar:p.avatar,score:p.score,online:p.online,guessed:p.guessed,rank:p.rank,elapsed:p.elapsed,earned:p.earned,drawPoints:p.drawPoints,streak:p.streak || 0});
 function state(r) {
   const drawing = r.phase === 'draw';
   return {
@@ -57,6 +57,7 @@ function settings(s = {}, customPacks = []) {
     packs:selected.length ? selected : ['general'],
     assistance:assistance.includes(s.assistance) ? s.assistance : 'both',
     progressive:s.progressive === true,
+    streaks:s.streaks === true,
     mode:modes.includes(s.mode) ? s.mode : 'classic',
     chaosChance:Number.isInteger(s.chaosChance) && s.chaosChance >= 0 && s.chaosChance <= 100 ? s.chaosChance : 20,
   };
@@ -83,7 +84,7 @@ function selectChoices(r, candidates) {
   }
   return chosen.concat(candidates.filter(entry => !chosen.includes(entry))).slice(0,3);
 }
-function start(r){if(active(r).length<2 || !playable(pool(r), r.settings.difficulty, 3))return false;for(let p of players(r))if(!p.online)r.players.delete(p.id);r.round=1;r.order=active(r).map(p=>p.id);r.cursor=-1;r.used=new Set();r.awards=null;players(r).forEach(p=>{p.score=0;p.drawPoints=0;p.best=null;p.correct=0;p.guesses=0;p.clutch=0;p.drawSolved=0;p.drawPossible=0});next(r);return true}
+function start(r){if(active(r).length<2 || !playable(pool(r), r.settings.difficulty, 3))return false;for(let p of players(r))if(!p.online)r.players.delete(p.id);r.round=1;r.order=active(r).map(p=>p.id);r.cursor=-1;r.used=new Set();r.awards=null;players(r).forEach(p=>{p.score=0;p.streak=0;p.drawPoints=0;p.best=null;p.correct=0;p.guesses=0;p.clutch=0;p.drawSolved=0;p.drawPossible=0});next(r);return true}
 function next(r) {
   if (active(r).length < 2) return finish(r);
   do {
@@ -150,7 +151,12 @@ function choose(r,i) {
   emit(r);
   players(r).forEach(p => privateState(r,p));
 }
-function endTurn(r){if(r.phase!=='draw')return;clearTimeout(r.revealTimer);r.phase='results';let a=artist(r);if(a){a.drawSolved+=r.count;a.drawPossible+=r.eligible.size}schedule(r,5000,next);emit(r);players(r).forEach(p=>privateState(r,p));message(r,'system','The word was '+r.word.word)}
+function endTurn(r){if(r.phase!=='draw')return;clearTimeout(r.revealTimer);r.phase='results';
+for (const id of r.eligible) {
+  const player = r.players.get(id);
+  if (player && !player.guessed) player.streak = 0;
+}
+let a=artist(r);if(a){a.drawSolved+=r.count;a.drawPossible+=r.eligible.size}schedule(r,5000,next);emit(r);players(r).forEach(p=>privateState(r,p));message(r,'system','The word was '+r.word.word)}
 function finish(r){clearTimeout(r.timer);clearTimeout(r.revealTimer);r.phase='finished';r.deadline=0;let ps=players(r), fastest=ps.filter(p=>p.best!==null).sort((a,b)=>a.best-b.best)[0], bestArtist=[...ps].filter(p=>p.drawPossible).sort((a,b)=>b.drawSolved/b.drawPossible-a.drawSolved/a.drawPossible)[0];r.awards={fastest:fastest?`${fastest.name} · ${(fastest.best/1000).toFixed(1)}s`:null,artist:bestArtist?`${bestArtist.name} · ${Math.round(100*bestArtist.drawSolved/bestArtist.drawPossible)}% solved`:null,clutch:[...ps].sort((a,b)=>b.clutch-a.clutch)[0]?.clutch?[...ps].sort((a,b)=>b.clutch-a.clutch)[0].name:null};emit(r)}
 function checkEnd(r){if(r.phase==='draw'&&[...r.eligible].every(id=>{let p=r.players.get(id);return !p?.online||p.guessed}))endTurn(r)}
 function detach(socket){let r=rooms.get(socket.data.room),p=r?.players.get(socket.data.pid);if(!r||!p||p.socket!==socket.id)return;p.online=false;p.socket=null;if(r.host===p.id)r.host=active(r)[0]?.id||p.id;if(r.artist===p.id&&r.phase==='choose'){r.phase='results';schedule(r,1500,next)}else if(r.artist===p.id&&r.phase==='draw')endTurn(r);else checkEnd(r);emit(r);if(!active(r).length){clearTimeout(r.cleanup);r.cleanup=setTimeout(()=>{if(!active(r).length){clearTimeout(r.timer);rooms.delete(r.code)}},120000)}}
@@ -228,7 +234,11 @@ s.on('replaceChoices', turn => {
   privateState(r,p);
 });
 s.on('hint',()=>{let[r,p]=ctx();if(r?.phase==='draw'&&r.eligible.has(p.id)&&!p.guessed&&!p.hinted&&r.deadline-Date.now()<=15000&&r.deadline>Date.now()){p.hinted=true;privateState(r,p)}});
-s.on('guess',v=>{let[r,p]=ctx();if(!r||typeof v!=='string'||Date.now()-lastGuess<350)return;lastGuess=Date.now();let text=clean(v,120);if(!text)return;if(r.phase==='draw'){if(Date.now()>=r.deadline||!r.eligible.has(p.id)||p.guessed)return;p.guesses++;let n=norm(text), correct=!!n&&[r.word.word,...(r.word.aliases||[])].some(w=>norm(w)===n);if(correct){let elapsed=Math.max(0,Date.now()-r.started), rank=++r.count, raw=Math.round(100+700*Math.max(0,r.deadline-Date.now())/(r.drawDuration*1000))+([200,120,60][rank-1]||0), earned=Math.round(raw*(p.hinted?.65:1));p.guessed=true;p.rank=rank;p.elapsed=elapsed;p.earned=earned;p.score+=earned;p.correct++;p.best=p.best===null?elapsed:Math.min(p.best,elapsed);if(r.deadline-Date.now()<=15000)p.clutch++;let a=artist(r), gain=Math.max(0,Math.min(1000-r.artistEarned,Math.round(raw*.35*Math.min(1,3/r.eligible.size))));a.score+=gain;a.drawPoints+=gain;a.earned+=gain;r.artistEarned+=gain;message(r,'success',`${p.name} guessed! #${rank} · ${(elapsed/1000).toFixed(1)}s`);emit(r);checkEnd(r)}else if([r.word.word,...r.word.aliases].some(w=>norm(w).length>=3&&n.includes(norm(w))))s.emit('chat',{type:'system',text:'Your guess contains the answer. Try the answer by itself.'});
+s.on('guess',v=>{let[r,p]=ctx();if(!r||typeof v!=='string'||Date.now()-lastGuess<350)return;lastGuess=Date.now();let text=clean(v,120);if(!text)return;if(r.phase==='draw'){if(Date.now()>=r.deadline||!r.eligible.has(p.id)||p.guessed)return;p.guesses++;let n=norm(text), correct=!!n&&[r.word.word,...(r.word.aliases||[])].some(w=>norm(w)===n);if(correct){let elapsed=Math.max(0,Date.now()-r.started), rank=++r.count, raw=Math.round(100+700*Math.max(0,r.deadline-Date.now())/(r.drawDuration*1000))+([200,120,60][rank-1]||0), hintMultiplier=p.hinted?.65:1;
+if (r.settings.streaks) p.streak++;
+const bonus = r.settings.streaks ? Math.min(25,(p.streak-1)*5) : 0;
+const earned = Math.round(raw * (1+bonus/100) * hintMultiplier);
+p.guessed=true;p.rank=rank;p.elapsed=elapsed;p.earned=earned;p.score+=earned;p.correct++;p.best=p.best===null?elapsed:Math.min(p.best,elapsed);if(r.deadline-Date.now()<=15000)p.clutch++;let a=artist(r), gain=Math.max(0,Math.min(1000-r.artistEarned,Math.round(raw*.35*Math.min(1,3/r.eligible.size))));a.score+=gain;a.drawPoints+=gain;a.earned+=gain;r.artistEarned+=gain;message(r,'success',`${p.name} guessed! #${rank} · ${(elapsed/1000).toFixed(1)}s`);emit(r);checkEnd(r)}else if([r.word.word,...r.word.aliases].some(w=>norm(w).length>=3&&n.includes(norm(w))))s.emit('chat',{type:'system',text:'Your guess contains the answer. Try the answer by itself.'});
 else if ([r.word.word,...r.word.aliases].some(word => isClose(n,norm(word)))) {
   if (p.closeNotices++ < 3) s.emit('chat',{type:'system',text:'Close guess! Check your spelling.'});
 } else message(r,'guess',text,p.name)}else if(['lobby','finished','results'].includes(r.phase)&&!(r.phase==='results'&&p.guessed))message(r,'guess',text,p.name)});
@@ -273,5 +283,15 @@ s.on('strokeEnd', data => {
 });
 s.on('undo',turn=>{let[r,p]=ctx();if(r?.phase==='draw'&&r.artist===p.id&&(turn===undefined||turn===r.turn)&&!r.modifier?.noCorrections&&r.strokes.length){let g=r.strokes.at(-1).group;while(r.strokes.at(-1)?.group===g)r.strokes.pop();io.to(r.code).emit('board',r.strokes)}});
 s.on('clear',turn=>{let[r,p]=ctx();if(r?.phase==='draw'&&r.artist===p.id&&(turn===undefined||turn===r.turn)&&!r.modifier?.noCorrections){r.strokes=[];io.to(r.code).emit('board',[])}});
+s.on('reaction', emoji => {
+  if (!['👏','😂','🔥','🎉'].includes(emoji)) return;
+  const [r,p] = ctx();
+  if (!r || r.phase === 'lobby') return;
+  const now = Date.now();
+  if (now < (p.nextReaction || 0) || now < (r.nextReaction || 0)) return;
+  p.nextReaction = now+750;
+  r.nextReaction = now+125;
+  io.to(r.code).volatile.emit('reaction',emoji);
+});
 s.on('disconnect',()=>detach(s));});
 if(require.main===module)server.listen(process.env.PORT||3000,'0.0.0.0',()=>console.log('DoodleClash running'));module.exports={server,io,rooms};

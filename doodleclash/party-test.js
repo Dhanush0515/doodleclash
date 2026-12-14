@@ -88,7 +88,7 @@ test('room privacy, bounded replacement, modifiers and board replay over Socket.
     return socket.timeout(2000).emitWithAck(name,value);
   }
   async function client() {
-    const socket = connect(url,{forceNew:true,autoConnect:false});
+    const socket = connect(url,{forceNew:true,autoConnect:false,transports:['websocket']});
     sockets.push(socket);
     socket.on('state', value => { socket.state = value; });
     socket.on('private', value => { socket.private = value; });
@@ -112,6 +112,9 @@ test('room privacy, bounded replacement, modifiers and board replay over Socket.
   assert.deepEqual(artist.state.settings.assistance,'both');
   assert.equal(artist.state.settings.chaosChance,20);
   assert.equal(artist.state.settings.progressive,false);
+  assert.equal(artist.state.settings.streaks,false);
+  const other = await client();
+  const extra = await request(other,'join',{code:hello.code,name:'Other'});
   const pack = samplePack();
   assert.match((await request(guesser,'customPacks',{upsert:pack})).error,/Only the host/);
   assert.match((await request(artist,'customPacks',{upsert:{...pack,entries:[]}})).error,/3–60/);
@@ -122,7 +125,7 @@ test('room privacy, bounded replacement, modifiers and board replay over Socket.
   assert.equal((await request(artist,'customPacks',{remove:pack.id})).ok,true);
   pack.entries[5].word = 'Edited marble kayak';
   assert.equal((await request(artist,'customPacks',{upsert:pack})).ok,true);
-  artist.emit('settings',{packs:[pack.id],assistance:'count',duration:45});
+  artist.emit('settings',{packs:[pack.id],assistance:'count',duration:45,streaks:true});
   const choices = event(artist,'private',value => value.choices?.length === 3);
   const guestChoose = event(guesser,'private');
   artist.emit('start');
@@ -150,14 +153,42 @@ test('room privacy, bounded replacement, modifiers and board replay over Socket.
   assert.equal(publicDraw.letterCount,wordParts(answer).filter(part => /[\p{L}\p{N}]/u.test(part)).length);
   assert.equal(publicDraw.answer,undefined);
   assert.ok(!JSON.stringify(publicDraw).includes(answer));
+  const sender = state.players.get(state.artist);
+  const solver = [...state.players.values()].find(player => player.name === 'Guesser');
+  sender.streak = 2;
+  solver.streak = 6;
+  state.players.get(extra.id).streak = 3;
+  const reactions = [];
+  guesser.on('reaction',emoji => reactions.push(emoji));
+  const reaction = event(guesser,'reaction');
+  artist.emit('reaction','invalid');
+  artist.emit('reaction','🔥');
+  artist.emit('reaction','🎉');
+  assert.equal(await reaction,'🔥');
+  await request(artist,'customPacks',{remove:pack.id});
+  assert.ok(state.nextReaction > 0);
+  assert.deepEqual(reactions,['🔥']);
   const near = event(guesser,'chat',value => value.text.startsWith('Close guess'));
   guesser.emit('guess',wordParts(answer).slice(1).join(''));
   await near;
   assert.ok(!artist.chat?.some(message => message.text.startsWith('Close guess')));
   await new Promise(resolve => setTimeout(resolve,360));
   const results = event(guesser,'state',value => value.phase === 'results');
+  state.deadline = Date.now()+9000;
+  state.started = state.deadline-45000;
+  const hint = event(guesser,'private',value => value.hinted);
+  guesser.emit('hint');
+  await hint;
+  const solved = event(guesser,'state',value => value.players.some(player => player.id === solver.id && player.guessed));
   guesser.emit('guess',norm(answer));
+  const scored = await solved;
+  assert.equal(solver.streak,7);
+  assert.equal(sender.streak,2);
+  assert.ok(solver.earned >= 355 && solver.earned <= 358);
+  assert.equal(scored.players.find(player => player.id === solver.id).streak,7);
+  other.disconnect();
   assert.equal((await results).answer,answer);
+  assert.equal(state.players.get(extra.id).streak,0);
   assert.equal((await request(artist,'customPacks',{remove:pack.id})).ok,undefined);
 
   const keys = Object.keys(modifiers);

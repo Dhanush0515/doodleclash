@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0-dev.2-partial
+
+- Added optional guessing streaks. Each consecutive solve after the first adds 5%, up to 25%. Missed guessing turns reset the streak, drawing leaves it intact, and Clutch Hint still deducts 35%.
+- Added live emoji reactions with short animations and server rate limits. Reactions have no per-match usage limit.
+
 ## 1.1.0-dev.1 · Gameplay Expansion
 
 - Added host controls for letter count, answer blanks, and timed reveals. Added Unicode-aware exact and close guesses and one artist choice replacement per turn when three alternatives are available.

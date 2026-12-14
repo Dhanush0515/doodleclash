@@ -31,17 +31,19 @@ function settings() {
   socket.emit('settings',{
     duration:+$('duration').value, rounds:+$('rounds').value, difficulty:$('difficulty').value,
     assistance:$('assistance').value, mode:$('mode').value, chaosChance:+$('chaosChance').value,
-    progressive:$('progressive').checked,
+    progressive:$('progressive').checked, streaks:$('streaks').checked,
     packs:[...$('packs').querySelectorAll('input:checked')].map(input => input.value),
   });
 }
-for (const id of [...settingIds,'progressive','packs']) $(id).onchange = settings;
+for (const id of [...settingIds,'progressive','streaks','packs']) $(id).onchange = settings;
 $('start').onclick = () => socket.emit('start');
 function renderSettings(host) {
   for (const id of settingIds) {
     $(id).value = S.settings[id];
     $(id).disabled = !host;
   }
+  $('streaks').checked = S.settings.streaks;
+  $('streaks').disabled = !host;
   $('progressive').checked = S.settings.progressive;
   $('progressive').disabled = !host || S.settings.assistance === 'off';
   visible('chanceSetting', S.settings.mode === 'mixed');
@@ -72,7 +74,7 @@ function wordDisplay() {
     .filter(Boolean).join(' · ');
 }
 const me=()=>S?.players.find(p=>p.id===session?.id);const isArtist=()=>S?.artist===session?.id;const canDraw=()=>S?.phase==='draw'&&isArtist()&&socket.connected;
-function playerList(id,ps,lobby=false){let out=$(id);out.replaceChildren();ps.forEach((p,i)=>{let row=el('div',undefined,'player'+(p.guessed?' solved':'')+(S.artist===p.id&&S.phase==='draw'?' drawingNow':'')+(!p.online?' offline':''));row.append(el('span',faces[p.avatar]||faces[0],'avatar'));let info=el('div',undefined,'identity');info.append(el('b',(i===0&&!lobby&&p.score>0?'👑 ':'')+p.name+(p.id===session?.id?' (you)':'')));let status=!p.online?'Disconnected':lobby?(p.id===S.host?'Host':'Ready'):p.guessed?`#${p.rank} · ${(p.elapsed/1000).toFixed(1)}s`:p.id===S.artist?'Drawing':`#${i+1}`;info.append(el('small',status));row.append(info);if(!lobby)row.append(el('span',p.score,'score'));out.append(row)})}
+function playerList(id,ps,lobby=false){let out=$(id);out.replaceChildren();ps.forEach((p,i)=>{let row=el('div',undefined,'player'+(p.guessed?' solved':'')+(S.artist===p.id&&S.phase==='draw'?' drawingNow':'')+(!p.online?' offline':''));row.append(el('span',faces[p.avatar]||faces[0],'avatar'));let info=el('div',undefined,'identity');info.append(el('b',(i===0&&!lobby&&p.score>0?'👑 ':'')+p.name+(p.id===session?.id?' (you)':'')));let status=!p.online?'Disconnected':lobby?(p.id===S.host?'Host':'Ready'):p.guessed?`#${p.rank} · ${(p.elapsed/1000).toFixed(1)}s`:p.id===S.artist?'Drawing':`#${i+1}`;info.append(el('small',status));if(!lobby&&S.settings.streaks)info.append(el('small',(p.streak?'🔥 ':'')+'Streak: '+p.streak,'streak'));row.append(info);if(!lobby)row.append(el('span',p.score,'score'));out.append(row)})}
 function overlay(){let o=$('overlayContent');o.replaceChildren();visible('overlay',S.phase!=='draw');if(S.phase==='choose'){o.append(el('h2',isArtist()?'Choose your word':`${S.players.find(p=>p.id===S.artist)?.name||'Artist'} is choosing…`));if(isArtist()&&P.turn===S.turn&&P.choices){
   const {turn,choiceRevision:revision,choices,replaceChoices}=P;
   const list=el('div',undefined,'choices');
@@ -204,4 +206,19 @@ document.addEventListener('keydown', event => {
   else if (key === 'b') selectTool('pen');
   else if (key === 'e') selectTool('eraser');
   else if (key === 'f') selectTool('fill');
+});
+
+for (const [emoji,label] of [['👏','Applaud'],['😂','Laugh'],['🔥','Fire'],['🎉','Celebrate']]) {
+  const button = el('button',emoji);
+  button.type = 'button';
+  button.setAttribute('aria-label',label);
+  button.onclick = () => socket.volatile.emit('reaction',emoji);
+  $('reactions').append(button);
+}
+socket.on('reaction', emoji => {
+  if (!S || S.phase === 'lobby') return;
+  const popup = $('reactionPop');
+  const item = el('span',emoji);
+  popup.replaceChildren(item);
+  setTimeout(() => item.remove(),650);
 });

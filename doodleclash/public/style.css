@@ -15,3 +15,10 @@
 .pack-heading h2{margin:0}
 #packEntries{width:100%;resize:vertical;background:#0c111e;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:14px ui-monospace,monospace;white-space:pre}
 @media(max-width:600px){.settings{grid-template-columns:repeat(2,minmax(0,1fr))}.roomhead{flex-wrap:wrap}}
+.player .streak{color:#f7cd77}
+.chat{position:relative}
+#reactions{display:flex;gap:5px;margin-bottom:6px}
+#reactions button{padding:5px 8px}
+#reactionPop{position:absolute;right:12px;top:65px;pointer-events:none;font-size:26px}
+#reactionPop span{display:block;animation:reaction-rise .65s ease-out both}
+@keyframes reaction-rise{from{transform:translateY(8px);opacity:.9}to{transform:translateY(-14px);opacity:0}}
